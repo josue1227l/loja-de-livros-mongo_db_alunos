@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+
+<body>
+    {% extends "base.html" %}
+
+    {% block title %}Meu Carrinho - Livraria Online{% endblock %}
+
+    {% block content %}
+    <div class="container mx-auto px-4 py-8">
+        <div class="max-w-4xl mx-auto bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-6">
+            <h1 class="text-3xl font-bold text-orange-600 mb-6">Meu Carrinho</h1>
+
+            <div id="carrinho-vazio" class="hidden text-center py-10">
+                <p class="text-xl mb-4">Seu carrinho está vazio.</p>
+                <a href="{{ url_for('buscar') }}" class="inline-block bg-orange-600 text-white px-6 py-3 rounded-lg">
+                    Continuar comprando
+                </a>
+            </div>
+
+            <div id="carrinho-conteudo" class="hidden">
+                <div id="lista-carrinho" class="space-y-4"></div>
+
+                <div class="border-t mt-6 pt-6">
+                    <div class="flex justify-between text-xl font-bold">
+                        <span>Total:</span>
+                        <span id="carrinho-total" class="text-orange-600">R$ 0,00</span>
+                    </div>
+
+                    <div class="flex flex-wrap gap-3 mt-6">
+                        <a href="{{ url_for('buscar') }}" class="px-5 py-3 rounded-lg bg-gray-500 text-white">
+                            Continuar comprando
+                        </a>
+                        <button id="limpar-carrinho" class="px-5 py-3 rounded-lg bg-red-600 text-white">
+                            Limpar carrinho
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endblock %}
+
+    {% block scripts_extra %}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const lista = document.getElementById('lista-carrinho');
+            const vazio = document.getElementById('carrinho-vazio');
+            const conteudo = document.getElementById('carrinho-conteudo');
+            const totalElemento = document.getElementById('carrinho-total');
+
+            function carregar() {
+                return JSON.parse(localStorage.getItem('carrinho') || '[]');
+            }
+
+            function salvar(carrinho) {
+                localStorage.setItem('carrinho', JSON.stringify(carrinho));
+                window.dispatchEvent(new Event('carrinho-atualizado'));
+            }
+
+            function formatar(valor) {
+                return Number(valor).toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL'
+                });
+            }
+
+            function renderizar() {
+                const carrinho = carregar();
+                lista.innerHTML = '';
+
+                if (!carrinho.length) {
+                    vazio.classList.remove('hidden');
+                    conteudo.classList.add('hidden');
+                    return;
+                }
+
+                vazio.classList.add('hidden');
+                conteudo.classList.remove('hidden');
+
+                let total = 0;
+
+                carrinho.forEach((livro, indice) => {
+                    const preco = Number(livro.preco);
+                    const quantidade = Number(livro.quantidade);
+                    const subtotal = preco * quantidade;
+                    total += subtotal;
+
+                    const item = document.createElement('div');
+                    item.className = 'flex flex-wrap items-center justify-between gap-4 border-b pb-4';
+
+                    const informacoes = document.createElement('div');
+                    const titulo = document.createElement('h3');
+                    titulo.className = 'font-bold text-lg';
+                    titulo.textContent = livro.titulo;
+
+                    const precoTexto = document.createElement('p');
+                    precoTexto.textContent = formatar(preco) + ' cada';
+
+                    informacoes.append(titulo, precoTexto);
+
+                    const controles = document.createElement('div');
+                    controles.className = 'flex items-center gap-3';
+
+                    const menos = document.createElement('button');
+                    menos.textContent = '−';
+                    menos.className = 'bg-gray-300 dark:bg-gray-600 px-3 py-1 rounded';
+                    menos.addEventListener('click', () => alterar(indice, -1));
+
+                    const qtd = document.createElement('span');
+                    qtd.textContent = quantidade;
+
+                    const mais = document.createElement('button');
+                    mais.textContent = '+';
+                    mais.className = 'bg-orange-600 text-white px-3 py-1 rounded';
+                    mais.addEventListener('click', () => alterar(indice, 1));
+
+                    const remover = document.createElement('button');
+                    remover.textContent = 'Remover';
+                    remover.className = 'text-red-600 font-semibold';
+                    remover.addEventListener('click', () => {
+                        const atual = carregar();
+                        atual.splice(indice, 1);
+                        salvar(atual);
+                        renderizar();
+                    });
+
+                    controles.append(menos, qtd, mais, remover);
+                    item.append(informacoes, controles);
+                    lista.appendChild(item);
+                });
+
+                totalElemento.textContent = formatar(total);
+            }
+
+            function alterar(indice, variacao) {
+                const carrinho = carregar();
+                if (!carrinho[indice]) return;
+
+                carrinho[indice].quantidade += variacao;
+
+                if (carrinho[indice].quantidade <= 0) {
+                    carrinho.splice(indice, 1);
+                }
+
+                salvar(carrinho);
+                renderizar();
+            }
+
+            document.getElementById('limpar-carrinho').addEventListener('click', () => {
+                salvar([]);
+                renderizar();
+            });
+
+            renderizar();
+        });
+    </script>
+    {% endblock %}
+</body>
+
+</html>

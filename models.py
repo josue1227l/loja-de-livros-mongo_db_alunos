@@ -1,23 +1,40 @@
-from pymongo import MongoClient
+from pymongo import MongoClient, DESCENDING
 from bson.objectid import ObjectId
 import os
 
 # Configuração da conexão com o MongoDB Atlas
 MONGO_URI = os.environ.get("MONGO_URI")
+
 client = None
 db = None
+
 try:
     if not MONGO_URI:
         raise ValueError("MONGO_URI não definida")
+
     client = MongoClient(MONGO_URI)
-    db = client.livraria  # nome do banco de dados
+    client.admin.command("ping")
+    db = client.livraria
+
 except Exception as e:
     print(f"Erro ao conectar ao MongoDB: {e}")
 
 # Coleções
-livros = db.livros
-usuarios = db.usuarios
-pedidos = db.pedidos
+livros = db.livros if db is not None else None
+usuarios = db.usuarios if db is not None else None
+pedidos = db.pedidos if db is not None else None
+
+
+# Função auxiliar para converter IDs
+def converter_objectid(id_entrada):
+    try:
+        if isinstance(id_entrada, ObjectId):
+            return id_entrada
+
+        return ObjectId(str(id_entrada))
+
+    except Exception:
+        return None
 
 
 class Livro:
@@ -52,192 +69,165 @@ class Livro:
         self.imagem_capa = imagem_capa
 
     def salvar(self):
-        """
-        Salvar o livro no banco de dados.
+        documento = {
+            "titulo": self.titulo,
+            "preco": self.preco,
+            "categoria": self.categoria,
+            "tags": self.tags,
+            "autores": self.autores,
+            "mais_recente_edicao": self.mais_recente_edicao,
+            "numero_autores": self.numero_autores,
+            "data_publicacao": self.data_publicacao,
+            "editora": self.editora,
+            "descricao": self.descricao,
+            "isbn": self.isbn,
+            "estoque": self.estoque,
+            "imagem_capa": self.imagem_capa
+        }
 
-        Entrada:
-        - usa os atributos do objeto (`self`) para construir o documento do livro
-
-        Saída:
-        - retorna o `_id` do documento inserido (ObjectId) em caso de sucesso
-        - ou lança/propaga exceção em caso de erro
-        """
-        pass
+        resultado = livros.insert_one(documento)
+        return resultado.inserted_id
 
     @staticmethod
     def buscar_por_id(id_livro):
-        """
-        Buscar um livro pelo seu ID.
+        oid = converter_objectid(id_livro)
 
-        Entrada:
-        - `id_livro`: string (hex) ou `ObjectId` representando o `_id` do documento
+        if oid is None:
+            return None
 
-        Saída:
-        - dicionário com os dados do livro, ou `None` se não encontrado
-
-        Orientações:
-        - Converter `id_livro` para `ObjectId` quando necessário.
-        - Utilizar `db.livros.find_one({"_id": ObjectId(id_livro)})`.
-        - Tratar possíveis exceções de conversão/consulta.
-        """
-        pass
+        try:
+            return livros.find_one({"_id": oid})
+        except Exception as e:
+            print(f"Erro ao buscar livro: {e}")
+            return None
 
     @staticmethod
     def buscar_todos():
-        """
-        Retornar todos os livros.
-
-        Entrada: nenhuma
-
-        Saída:
-        - lista de documentos (cada item é um dicionário representando um livro)
-
-        Orientações:
-        - Usar `livros.find()` e converter o cursor em lista.
-        """
-        pass
+        return list(livros.find())
 
     @staticmethod
     def buscar_livros(filtros=None, pagina=1, por_pagina=12):
-        """
-        Buscar livros aplicando filtros e paginação.
+        filtros = filtros or {}
 
-        Entrada:
-        - `filtros`: dicionário de filtros MongoDB (opcional)
-        - `pagina`: número da página (inteiro, 1-based)
-        - `por_pagina`: número de itens por página (inteiro)
+        pagina = max(int(pagina), 1)
+        por_pagina = max(int(por_pagina), 1)
 
-        Saída:
-        - tupla `(resultado, total)` onde `resultado` é a lista de documentos da página e `total` é o número total de documentos que satisfazem os filtros
+        skip = (pagina - 1) * por_pagina
 
-        Orientações:
-        - Calcular `skip = (pagina - 1) * por_pagina`.
-        - Aplicar `.find(filtros).sort(...).skip(skip).limit(por_pagina)` para paginação.
-        - Usar `count_documents(filtros)` para obter o total.
-        - Validar os parâmetros de entrada (p.ex. pagina >= 1).
-        """
-        pass
+        total = livros.count_documents(filtros)
+
+        resultado = list(
+            livros.find(filtros)
+            .sort("titulo", 1)
+            .skip(skip)
+            .limit(por_pagina)
+        )
+
+        return resultado, total
 
     @staticmethod
     def categorias_disponiveis():
-        """
-        Retornar a lista de categorias distintas existentes nos documentos.
-
-        Entrada: nenhuma
-
-        Saída:
-        - lista de strings com categorias
-
-        Orientações:
-        - Utilizar `db.livros.distinct("categoria")`.
-        """
-        pass
+        return livros.distinct("categoria")
 
     @staticmethod
     def tags_disponiveis():
-        """
-        Retornar tags distintas (assumindo que `tags` é uma lista em cada documento).
+        pipeline = [
+            {"$unwind": "$tags"},
+            {"$group": {"_id": "$tags"}},
+            {"$sort": {"_id": 1}}
+        ]
 
-        Entrada: nenhuma
+        resultado = livros.aggregate(pipeline)
 
-        Saída:
-        - lista de strings com tags únicas
-
-        Orientações:
-        - Utilizar um pipeline de agregação com `$unwind` em `tags` seguido de `$group` para obter valores distintos.
-        """
-        pass
+        return [item["_id"] for item in resultado]
 
 
 class Usuario:
     def __init__(self, nome, email, senha):
         self.nome = nome
         self.email = email
-        self.senha = senha  # Importante: criptografar antes de salvar!
+        self.senha = senha
 
     def salvar(self):
-        """
-        Salvar o usuário no banco de dados.
+        import bcrypt
 
-        Entrada:
-        - usa os atributos do objeto (`self`) para construir o documento do usuário
+        senha_hash = bcrypt.hashpw(
+            self.senha.encode("utf-8"),
+            bcrypt.gensalt()
+        ).decode("utf-8")
 
-        Saída:
-        - retorna o `_id` do documento inserido (ObjectId) em caso de sucesso
-        - ou lança/propaga exceção em caso de erro
-        """
-        pass
+        documento = {
+            "nome": self.nome,
+            "email": self.email,
+            "senha": senha_hash
+        }
+
+        resultado = usuarios.insert_one(documento)
+        return resultado.inserted_id
 
     @staticmethod
     def buscar_por_email(email):
-        """
-        Buscar usuário por email.
-
-        Entrada:
-        - `email`: string
-
-        Saída:
-        - dicionário com os dados do usuário ou `None` se não encontrado
-        """
-        pass
+        return usuarios.find_one({"email": email})
 
     @staticmethod
     def buscar_por_id(id_usuario):
-        """
-        Buscar usuário por ID.
+        oid = converter_objectid(id_usuario)
 
-        Entrada:
-        - `id_usuario`: string (hex) ou `ObjectId`
+        if oid is None:
+            return None
 
-        Saída:
-        - dicionário com os dados do usuário ou `None` se não encontrado
-        """
-        pass
+        try:
+            return usuarios.find_one({"_id": oid})
+        except Exception as e:
+            print(f"Erro ao buscar usuário: {e}")
+            return None
 
 
 class Pedido:
     def __init__(self, id_usuario, livros, data, total, status="pendente"):
         self.id_usuario = id_usuario
-        self.livros = livros  # lista de dicionários com id_livro, quantidade, preco
-        self.data = data  # data do pedido (ex: datetime.now())
+        self.livros = livros
+        self.data = data
         self.total = total
         self.status = status
 
     def salvar(self):
-        """
-        Salvar o pedido no banco de dados.
+        id_usuario = converter_objectid(self.id_usuario)
 
-        Entrada:
-        - usa os atributos do objeto (`self`) para construir o documento do pedido
+        if id_usuario is None:
+            raise ValueError("ID de usuário inválido")
 
-        Saída:
-        - retorna o `_id` do documento inserido (ObjectId) em caso de sucesso
-        - ou lança/propaga exceção em caso de erro
-        """
-        pass
+        documento = {
+            "id_usuario": id_usuario,
+            "livros": self.livros,
+            "data": self.data,
+            "total": self.total,
+            "status": self.status
+        }
+
+        resultado = pedidos.insert_one(documento)
+        return resultado.inserted_id
 
     @staticmethod
     def buscar_por_usuario(id_usuario):
-        """
-        Buscar pedidos de um usuário.
+        oid = converter_objectid(id_usuario)
 
-        Entrada:
-        - `id_usuario`: string (hex) ou `ObjectId`
+        if oid is None:
+            return []
 
-        Saída:
-        - lista de documentos (pedidos) pertencentes ao usuário
-        """
-        pass
+        return list(
+            pedidos.find({"id_usuario": oid}).sort("data", DESCENDING)
+        )
 
     @staticmethod
     def buscar_por_id(id_pedido):
-        """
-        Buscar pedido por ID.
+        oid = converter_objectid(id_pedido)
 
-        Entrada:
-        - `id_pedido`: string (hex) ou `ObjectId`
+        if oid is None:
+            return None
 
-        Saída:
-        - dicionário com os dados do pedido ou `None` se não encontrado
-        """
-        pass
+        try:
+            return pedidos.find_one({"_id": oid})
+        except Exception as e:
+            print(f"Erro ao buscar pedido: {e}")
+            return None

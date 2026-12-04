@@ -4,7 +4,11 @@ from flask import Flask, render_template, request, redirect, url_for, flash, ses
 from forms import LoginForm, CadastroForm, ContatoForm, BuscaForm, RecoveryPasswordForm
 from models import Livro, Usuario, Pedido
 from bson.objectid import ObjectId
+from dotenv import load_dotenv
 import os
+
+# Carrega as variáveis do arquivo .env
+load_dotenv()
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or "uma_chave_secreta_muito_segura"
@@ -154,8 +158,21 @@ def minha_conta():
     if "user_id" not in session:
         flash("Faça login para acessar sua conta.", "warning")
         return redirect(url_for("login"))
+
+    usuario = Usuario.buscar_por_id(session["user_id"])
+
+    if not usuario:
+        session.pop("user_id", None)
+        flash("Usuário não encontrado. Faça login novamente.", "warning")
+        return redirect(url_for("login"))
+
     pedidos = Pedido.buscar_por_usuario(session["user_id"]) or []
-    return render_template("conta.html", pedidos=pedidos)
+
+    return render_template(
+        "conta.html",
+        usuario=usuario,
+        pedidos=pedidos
+    )
 
 
 @app.route("/recuperar-senha", methods=["GET", "POST"])
@@ -169,6 +186,11 @@ def recuperar_senha():
         )
         return redirect(url_for("login"))
     return render_template("recovery_password.html", form=form)
+
+
+@app.route("/carrinho")
+def carrinho():
+    return render_template("carrinho.html")
 
 
 if __name__ == "__main__":
